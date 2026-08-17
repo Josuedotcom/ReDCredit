@@ -1,0 +1,12 @@
+_bmad/
+_bmad-output/
+.claude/
+.atl/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+.env
