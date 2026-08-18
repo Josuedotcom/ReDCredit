@@ -6,13 +6,16 @@ from redcredit.adapters.api.auth import router as auth_router
 from redcredit.adapters.api.clientes import router as clientes_router
 from redcredit.adapters.api.configuracion_comision import router as configuracion_comision_router
 from redcredit.adapters.api.creditos import router as creditos_router
+from redcredit.adapters.api.pagos import router as pagos_router
 from redcredit.domain.exceptions import (
     CedulaDuplicadaError,
     ClienteNoEncontradoError,
     ComisionInvalidaError,
     ConfiguracionComisionNoEncontradaError,
     CredencialesInvalidasError,
+    CreditoYaPagadoError,
     NoAutenticadoError,
+    PagoExcedeSaldoTotalError,
 )
 
 app = FastAPI(title="ReDCredit")
@@ -20,6 +23,7 @@ app.include_router(auth_router)
 app.include_router(clientes_router)
 app.include_router(configuracion_comision_router)
 app.include_router(creditos_router)
+app.include_router(pagos_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
@@ -56,6 +60,16 @@ async def _configuracion_comision_no_encontrada_handler(
     request: Request, exc: ConfiguracionComisionNoEncontradaError
 ) -> JSONResponse:
     return _envelope(404, "configuracion_no_encontrada", "Todavía no hay una configuración de comisión")
+
+
+@app.exception_handler(PagoExcedeSaldoTotalError)
+async def _pago_excede_saldo_total_handler(request: Request, exc: PagoExcedeSaldoTotalError) -> JSONResponse:
+    return _envelope(422, "pago_excede_saldo_total", "El monto del pago excede el saldo total pendiente del crédito")
+
+
+@app.exception_handler(CreditoYaPagadoError)
+async def _credito_ya_pagado_handler(request: Request, exc: CreditoYaPagadoError) -> JSONResponse:
+    return _envelope(422, "credito_ya_pagado", "El crédito ya está completamente pagado")
 
 
 @app.exception_handler(RequestValidationError)

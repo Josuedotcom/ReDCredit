@@ -28,3 +28,18 @@ class ComisionInvalidaError(DominioError):
 
 class ConfiguracionComisionNoEncontradaError(DominioError):
     """No existe ninguna ConfiguracionComision vigente todavía (tabla vacía en GET)."""
+
+
+class PagoExcedeSaldoTotalError(DominioError):
+    """El monto del pago supera lo que falta por pagar del Credito completo
+    (saldo restante de todas las cuotas posteriores + mora de la cuota
+    actual) -- se dispara ANTES de escribir nada: ni un Pago se inserta, ni
+    una CuotaProgramada se elimina (nunca una escritura parcial)."""
+
+
+class CreditoYaPagadoError(DominioError):
+    """No queda ninguna CuotaProgramada con saldo_pendiente > 0 -- todas las
+    cuotas del Cronograma ya están cubiertas. También cubre un credito_id
+    inexistente: el Cronograma vacío produce el mismo resultado (ninguna
+    CuotaProgramada referencia jamás un Credito que no existe), y el spec no
+    distingue los dos casos con un error separado."""

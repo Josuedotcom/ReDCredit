@@ -81,3 +81,29 @@ class CuotaProgramadaModel(Base):
     numero_cuota: Mapped[int] = mapped_column(nullable=False)
     fecha_vencimiento: Mapped[date] = mapped_column(Date, nullable=False)
     monto_esperado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+
+
+class PagoModel(Base):
+    __tablename__ = "pagos"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    credito_id: Mapped[int] = mapped_column(ForeignKey("creditos.id"), nullable=False)
+    cuota_programada_id: Mapped[int] = mapped_column(ForeignKey("cuotas_programadas.id"), nullable=False)
+    fecha_abono: Mapped[date] = mapped_column(Date, nullable=False)
+    monto_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    monto_mora_aplicado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    monto_cuota_aplicado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    monto_capital_aplicado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # Usuario autenticado que registró el pago (FR-23) -- nunca del body.
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+
+
+class ComprobanteModel(Base):
+    __tablename__ = "comprobantes"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    pago_id: Mapped[int] = mapped_column(ForeignKey("pagos.id"), nullable=False)
+    # Ruta relativa que el cliente ya escribió en su propio disco (AD-8) --
+    # el backend nunca recibe ni toca los bytes de la imagen.
+    ruta_archivo: Mapped[str] = mapped_column(String(255), nullable=False)
+    fecha_subida: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
