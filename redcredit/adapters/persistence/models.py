@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from redcredit.adapters.persistence.db import Base
@@ -43,3 +43,41 @@ class ConfiguracionComisionModel(Base):
     )
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     creado_por_usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+
+
+class CreditoModel(Base):
+    __tablename__ = "creditos"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"), nullable=False)
+    fecha_credito: Mapped[date] = mapped_column(Date, nullable=False)
+    modalidad: Mapped[str] = mapped_column(String(20), nullable=False)
+    monto_prestado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    tasa_interes: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    tasa_cobros_admin: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    cuotas: Mapped[int] = mapped_column(nullable=False)
+    valor_cuota: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    pct_mora: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    dias_gracia: Mapped[int] = mapped_column(nullable=False)
+    estado: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Self-FK -- solo se llena en un refinanciamiento (Story 7), nunca en esta historia.
+    credito_anterior_id: Mapped[int | None] = mapped_column(ForeignKey("creditos.id"), nullable=True)
+    # Snapshot de ConfiguracionComision vigente al crearse (FR-8) -- ver Credito
+    # (domain/entities/credito.py) para por qué nunca es una FK.
+    pct_seguro_aplicado: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    pct_gestion_cupo_aplicado: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    pct_gestion_admin_aplicado: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    creado_por_usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    # Trazabilidad (SM-2) -- mismo patrón que ConfiguracionComisionModel.vigente_desde.
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CuotaProgramadaModel(Base):
+    __tablename__ = "cuotas_programadas"
+    __table_args__ = (UniqueConstraint("credito_id", "numero_cuota", name="uq_cuota_programada_credito_numero"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    credito_id: Mapped[int] = mapped_column(ForeignKey("creditos.id"), nullable=False)
+    numero_cuota: Mapped[int] = mapped_column(nullable=False)
+    fecha_vencimiento: Mapped[date] = mapped_column(Date, nullable=False)
+    monto_esperado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from redcredit.adapters.api.auth import router as auth_router
 from redcredit.adapters.api.clientes import router as clientes_router
 from redcredit.adapters.api.configuracion_comision import router as configuracion_comision_router
+from redcredit.adapters.api.creditos import router as creditos_router
 from redcredit.domain.exceptions import (
     CedulaDuplicadaError,
     ClienteNoEncontradoError,
@@ -18,6 +19,7 @@ app = FastAPI(title="ReDCredit")
 app.include_router(auth_router)
 app.include_router(clientes_router)
 app.include_router(configuracion_comision_router)
+app.include_router(creditos_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
