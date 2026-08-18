@@ -56,3 +56,9 @@ class EstadoInvalidoError(DominioError):
     (FR-16) -- el motor automático nunca asigna otro valor que ACTIVO/ATRASADO/
     TERMINADO, así que cualquier otro valor en un cambio manual es siempre una
     entrada de usuario inválida."""
+
+
+class FormatoExtractoInvalidoError(DominioError):
+    """El `formato` de un Extracto no es exactamente uno de {pdf, excel, captura}
+    (Historia 8) -- se dispara ANTES de cualquier trabajo de generación: ningún
+    ExtractoGenerado se persiste, ningún archivo se renderiza."""

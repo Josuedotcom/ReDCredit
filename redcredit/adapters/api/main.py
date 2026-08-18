@@ -6,6 +6,7 @@ from redcredit.adapters.api.auth import router as auth_router
 from redcredit.adapters.api.clientes import router as clientes_router
 from redcredit.adapters.api.configuracion_comision import router as configuracion_comision_router
 from redcredit.adapters.api.creditos import router as creditos_router
+from redcredit.adapters.api.extractos import router as extractos_router
 from redcredit.adapters.api.pagos import router as pagos_router
 from redcredit.domain.exceptions import (
     CedulaDuplicadaError,
@@ -16,6 +17,7 @@ from redcredit.domain.exceptions import (
     CreditoNoEncontradoError,
     CreditoYaPagadoError,
     EstadoInvalidoError,
+    FormatoExtractoInvalidoError,
     NoAutenticadoError,
     PagoExcedeSaldoTotalError,
 )
@@ -26,6 +28,7 @@ app.include_router(clientes_router)
 app.include_router(configuracion_comision_router)
 app.include_router(creditos_router)
 app.include_router(pagos_router)
+app.include_router(extractos_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
@@ -82,6 +85,11 @@ async def _credito_no_encontrado_handler(request: Request, exc: CreditoNoEncontr
 @app.exception_handler(EstadoInvalidoError)
 async def _estado_invalido_handler(request: Request, exc: EstadoInvalidoError) -> JSONResponse:
     return _envelope(422, "estado_invalido", "El nuevo estado debe ser REFINANCIADO o INACTIVO")
+
+
+@app.exception_handler(FormatoExtractoInvalidoError)
+async def _formato_extracto_invalido_handler(request: Request, exc: FormatoExtractoInvalidoError) -> JSONResponse:
+    return _envelope(422, "formato_extracto_invalido", "El formato debe ser pdf, excel o captura")
 
 
 @app.exception_handler(RequestValidationError)

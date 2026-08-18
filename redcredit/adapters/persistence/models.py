@@ -114,3 +114,23 @@ class ComprobanteModel(Base):
     # el backend nunca recibe ni toca los bytes de la imagen.
     ruta_archivo: Mapped[str] = mapped_column(String(255), nullable=False)
     fecha_subida: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ExtractoGeneradoModel(Base):
+    __tablename__ = "extractos_generados"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    credito_id: Mapped[int] = mapped_column(ForeignKey("creditos.id"), nullable=False)
+    formato: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Trazabilidad (SM-2) -- mismo patrón que CreditoModel.creado_en.
+    fecha_generacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # Valores congelados al momento de generarse (AD-4) -- nunca re-derivados
+    # en una lectura posterior del Historial.
+    snapshot_saldo: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    snapshot_cuotas_pagadas: Mapped[int] = mapped_column(nullable=False)
+    snapshot_cuotas_pendientes: Mapped[int] = mapped_column(nullable=False)
+    # None cuando el Credito ya está TERMINADO al momento de generarse
+    # (Boundaries & Constraints) -- nunca se recalcula después.
+    snapshot_proximo_vencimiento: Mapped[date | None] = mapped_column(Date, nullable=True)
