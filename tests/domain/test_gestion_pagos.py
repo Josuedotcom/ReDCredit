@@ -73,6 +73,7 @@ class FakeCreditoRepository:
         pagos_nuevos: list[Pago],
         comprobantes: list[Comprobante],
         cuotas_a_eliminar: list[int],
+        nuevo_estado: str | None = None,
     ) -> list[Pago]:
         pagos_finales = []
         for pago in pagos_nuevos:
@@ -91,6 +92,9 @@ class FakeCreditoRepository:
 
         for cuota_id in cuotas_a_eliminar:
             self._cronograma.pop(cuota_id, None)
+
+        if nuevo_estado is not None and self._credito is not None:
+            self._credito = replace(self._credito, estado=nuevo_estado)
 
         return pagos_finales
 
@@ -382,3 +386,63 @@ def test_fecha_abono_anterior_a_fecha_credito_lanza_value_error(repo_tres_cuotas
             usuario_id=USUARIO_ID,
             fecha_abono=antes_del_credito,
         )
+
+
+# --- Estado automático (Historia 7) ---
+
+
+def test_pago_que_deja_el_saldo_total_en_cero_transiciona_el_credito_a_terminado(repo_tres_cuotas):
+    caso_uso = RegistrarPago(repo_tres_cuotas)
+
+    # Cubre las 3 cuotas completas de una sola vez (sin mora, a tiempo).
+    caso_uso.ejecutar(
+        credito_id=1, monto_total=Decimal("30000.00"), usuario_id=USUARIO_ID, fecha_abono=date(2025, 12, 20)
+    )
+
+    assert repo_tres_cuotas.get_by_id(1).estado == "TERMINADO"
+
+
+def test_pago_parcial_que_deja_una_cuota_atrasada_transiciona_el_credito_a_atrasado(repo_tres_cuotas):
+    caso_uso = RegistrarPago(repo_tres_cuotas)
+    # 10 dias de atraso sobre limite_gracia (2026-01-06): tras pagar la mora,
+    # queda un saldo pendiente en CUOTA_1 que sigue atrasada.
+    fecha_abono = date(2026, 1, 16)
+
+    caso_uso.ejecutar(credito_id=1, monto_total=Decimal("6000.00"), usuario_id=USUARIO_ID, fecha_abono=fecha_abono)
+
+    assert repo_tres_cuotas.get_by_id(1).estado == "ATRASADO"
+
+
+def test_pago_que_no_deja_cuotas_atrasadas_ni_saldo_en_cero_mantiene_activo(repo_tres_cuotas):
+    caso_uso = RegistrarPago(repo_tres_cuotas)
+    # A tiempo, sin cubrir el credito completo -- sigue ACTIVO.
+    fecha_abono = date(2025, 12, 20)
+
+    caso_uso.ejecutar(credito_id=1, monto_total=Decimal("5000.00"), usuario_id=USUARIO_ID, fecha_abono=fecha_abono)
+
+    assert repo_tres_cuotas.get_by_id(1).estado == "ACTIVO"
+
+
+def test_pago_sobre_credito_refinanciado_no_altera_su_estado():
+    # FR-16: el motor automático (RegistrarPago) debe ignorar por completo un
+    # Credito ya en REFINANCIADO/INACTIVO, incluso si una cuota vence sin pagar.
+    credito_refinanciado = replace(CREDITO, estado="REFINANCIADO")
+    repo = FakeCreditoRepository(credito_refinanciado, [CUOTA_1, CUOTA_2, CUOTA_3])
+    caso_uso = RegistrarPago(repo)
+    fecha_abono = date(2026, 1, 16)  # atrasado -- igual no debe cambiar el estado
+
+    caso_uso.ejecutar(credito_id=1, monto_total=Decimal("6000.00"), usuario_id=USUARIO_ID, fecha_abono=fecha_abono)
+
+    assert repo.get_by_id(1).estado == "REFINANCIADO"
+
+
+def test_pago_sobre_credito_inactivo_no_altera_su_estado():
+    credito_inactivo = replace(CREDITO, estado="INACTIVO")
+    repo = FakeCreditoRepository(credito_inactivo, [CUOTA_1, CUOTA_2, CUOTA_3])
+    caso_uso = RegistrarPago(repo)
+
+    caso_uso.ejecutar(
+        credito_id=1, monto_total=Decimal("30000.00"), usuario_id=USUARIO_ID, fecha_abono=date(2025, 12, 20)
+    )
+
+    assert repo.get_by_id(1).estado == "INACTIVO"

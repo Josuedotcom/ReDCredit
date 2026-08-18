@@ -9,7 +9,11 @@ from redcredit.domain.entities.cliente import Cliente
 from redcredit.domain.entities.configuracion_comision import ConfiguracionComision
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
-from redcredit.domain.exceptions import ClienteNoEncontradoError, ConfiguracionComisionNoEncontradaError
+from redcredit.domain.exceptions import (
+    ClienteNoEncontradoError,
+    ConfiguracionComisionNoEncontradaError,
+    CreditoNoEncontradoError,
+)
 
 CLIENTE = Cliente(
     id=1,
@@ -18,6 +22,15 @@ CLIENTE = Cliente(
     cedula="001-1111111-1",
     direccion="Calle 1",
     telefono="809-555-0001",
+)
+
+OTRO_CLIENTE = Cliente(
+    id=2,
+    codigo="CLI-00002",
+    nombre_apellidos="Beto Gómez",
+    cedula="001-2222222-2",
+    direccion="Calle 2",
+    telefono="809-555-0002",
 )
 
 
@@ -87,7 +100,7 @@ class FakeCreditoRepository:
 
 @pytest.fixture
 def cliente_repo() -> FakeClienteRepository:
-    return FakeClienteRepository([CLIENTE])
+    return FakeClienteRepository([CLIENTE, OTRO_CLIENTE])
 
 
 @pytest.fixture
@@ -313,3 +326,80 @@ def test_snapshot_de_comision_no_cambia_si_la_configuracion_cambia_despues(
     assert credito.pct_seguro_aplicado == Decimal("3")
     assert credito.pct_gestion_cupo_aplicado == Decimal("58")
     assert credito.pct_gestion_admin_aplicado == Decimal("39")
+
+
+# --- Refinanciación: credito_anterior_id (Historia 7, FR-17) ---
+
+
+def test_crear_credito_con_credito_anterior_valido_lo_enlaza(caso_uso, credito_repo, comision_repo):
+    comision_repo.agregar_version(Decimal("3"), Decimal("58"), Decimal("39"))
+    kwargs = dict(
+        cliente_id=CLIENTE.id,
+        monto_prestado=Decimal("10000"),
+        tasa_interes=Decimal("3"),
+        tasa_cobros_admin=Decimal("2"),
+        cuotas=12,
+        pct_mora=Decimal("1"),
+        dias_gracia=5,
+        creado_por_usuario_id=7,
+    )
+    credito_anterior = caso_uso.ejecutar(**kwargs)
+
+    nuevo_credito = caso_uso.ejecutar(**kwargs, credito_anterior_id=credito_anterior.id)
+
+    assert nuevo_credito.credito_anterior_id == credito_anterior.id
+    # Sin efecto cascada: el Credito anterior no se toca (Boundaries & Constraints).
+    assert credito_repo.get_by_id(credito_anterior.id).estado == "ACTIVO"
+
+
+def test_crear_credito_con_credito_anterior_inexistente_lanza_error_y_no_persiste_nada(
+    caso_uso, credito_repo, comision_repo
+):
+    comision_repo.agregar_version(Decimal("3"), Decimal("58"), Decimal("39"))
+
+    with pytest.raises(CreditoNoEncontradoError):
+        caso_uso.ejecutar(
+            cliente_id=CLIENTE.id,
+            monto_prestado=Decimal("10000"),
+            tasa_interes=Decimal("3"),
+            tasa_cobros_admin=Decimal("2"),
+            cuotas=12,
+            pct_mora=Decimal("1"),
+            dias_gracia=5,
+            creado_por_usuario_id=7,
+            credito_anterior_id=9999,
+        )
+
+    assert credito_repo._creditos == {}
+
+
+def test_crear_credito_con_credito_anterior_de_otro_cliente_lanza_error_y_no_persiste_nada(
+    caso_uso, credito_repo, comision_repo
+):
+    # FR-17 preserva "la cadena completa de refinanciaciones" de UN cliente --
+    # un credito_anterior_id que pertenece a otro cliente rompería esa cadena,
+    # así que debe tratarse igual que un id inexistente.
+    comision_repo.agregar_version(Decimal("3"), Decimal("58"), Decimal("39"))
+    credito_de_otro_cliente = caso_uso.ejecutar(
+        cliente_id=OTRO_CLIENTE.id,
+        monto_prestado=Decimal("10000"),
+        tasa_interes=Decimal("3"),
+        tasa_cobros_admin=Decimal("2"),
+        cuotas=12,
+        pct_mora=Decimal("1"),
+        dias_gracia=5,
+        creado_por_usuario_id=7,
+    )
+
+    with pytest.raises(CreditoNoEncontradoError):
+        caso_uso.ejecutar(
+            cliente_id=CLIENTE.id,
+            monto_prestado=Decimal("10000"),
+            tasa_interes=Decimal("3"),
+            tasa_cobros_admin=Decimal("2"),
+            cuotas=12,
+            pct_mora=Decimal("1"),
+            dias_gracia=5,
+            creado_por_usuario_id=7,
+            credito_anterior_id=credito_de_otro_cliente.id,
+        )

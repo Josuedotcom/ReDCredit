@@ -36,3 +36,10 @@ class Credito:
     # Placeholder (datetime.min) antes de persistir -- igual que id=0; el valor
     # real lo asigna la base de datos (server_default), ver SqlAlchemyCreditoRepository.
     creado_en: datetime
+    # Auditoría del cambio manual a REFINANCIADO/INACTIVO (Story 7, FR-16/FR-23) --
+    # None mientras el estado sigue siendo uno de los 3 automáticos
+    # (ACTIVO/ATRASADO/TERMINADO); el motor automático nunca los toca (Boundaries
+    # & Constraints). Default None para no forzar a cada construcción existente
+    # de Credito (Historias 4-6) a pasarlos explícitamente.
+    estado_modificado_por_usuario_id: int | None = None
+    estado_modificado_en: datetime | None = None

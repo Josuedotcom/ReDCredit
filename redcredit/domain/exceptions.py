@@ -43,3 +43,16 @@ class CreditoYaPagadoError(DominioError):
     inexistente: el Cronograma vacío produce el mismo resultado (ninguna
     CuotaProgramada referencia jamás un Credito que no existe), y el spec no
     distingue los dos casos con un error separado."""
+
+
+class CreditoNoEncontradoError(DominioError):
+    """No existe ningún Credito con el id solicitado -- cambio manual de estado
+    (PATCH /creditos/{id}/estado) hacia un id inexistente, o credito_anterior_id
+    que no existe al crear un refinanciamiento (Historia 7)."""
+
+
+class EstadoInvalidoError(DominioError):
+    """El nuevo_estado de un cambio manual no es REFINANCIADO ni INACTIVO
+    (FR-16) -- el motor automático nunca asigna otro valor que ACTIVO/ATRASADO/
+    TERMINADO, así que cualquier otro valor en un cambio manual es siempre una
+    entrada de usuario inválida."""

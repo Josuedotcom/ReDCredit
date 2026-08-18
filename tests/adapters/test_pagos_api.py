@@ -96,6 +96,7 @@ class FakeCreditoRepository:
         pagos_nuevos: list[Pago],
         comprobantes: list[Comprobante],
         cuotas_a_eliminar: list[int],
+        nuevo_estado: str | None = None,
     ) -> list[Pago]:
         pagos_finales = []
         for pago in pagos_nuevos:
@@ -114,6 +115,9 @@ class FakeCreditoRepository:
 
         for cuota_id in cuotas_a_eliminar:
             self._cronograma.pop(cuota_id, None)
+
+        if nuevo_estado is not None and self._credito is not None:
+            self._credito = replace(self._credito, estado=nuevo_estado)
 
         return pagos_finales
 

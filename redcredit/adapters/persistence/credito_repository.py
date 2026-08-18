@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -11,6 +13,7 @@ from redcredit.domain.entities.comprobante import Comprobante
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
 from redcredit.domain.entities.pago import Pago
+from redcredit.domain.exceptions import CreditoNoEncontradoError
 
 
 def _a_entidad(modelo: CreditoModel) -> Credito:
@@ -33,6 +36,8 @@ def _a_entidad(modelo: CreditoModel) -> Credito:
         pct_gestion_admin_aplicado=modelo.pct_gestion_admin_aplicado,
         creado_por_usuario_id=modelo.creado_por_usuario_id,
         creado_en=modelo.creado_en,
+        estado_modificado_por_usuario_id=modelo.estado_modificado_por_usuario_id,
+        estado_modificado_en=modelo.estado_modificado_en,
     )
 
 
@@ -136,6 +141,7 @@ class SqlAlchemyCreditoRepository:
         pagos_nuevos: list[Pago],
         comprobantes: list[Comprobante],
         cuotas_a_eliminar: list[int],
+        nuevo_estado: str | None = None,
     ) -> list[Pago]:
         modelos_pago: list[PagoModel] = []
         for pago in pagos_nuevos:
@@ -165,12 +171,51 @@ class SqlAlchemyCreditoRepository:
         if cuotas_a_eliminar:
             self._session.execute(delete(CuotaProgramadaModel).where(CuotaProgramadaModel.id.in_(cuotas_a_eliminar)))
 
+        # Estado automático (Historia 7): escrito en la MISMA transacción que
+        # los Pago/Comprobante/cuotas-eliminadas (AD-2) -- nunca un commit
+        # separado. None significa "no tocar el estado" (RegistrarPago ya
+        # decidió eso, ver application/gestion_pagos.py).
+        if nuevo_estado is not None and modelos_pago:
+            credito_id = modelos_pago[0].credito_id
+            modelo_credito = self._session.get(CreditoModel, credito_id)
+            if modelo_credito is None:
+                raise CreditoNoEncontradoError()
+            modelo_credito.estado = nuevo_estado
+
         # Un solo commit para Pagos + Comprobantes + eliminación de cuotas
-        # canceladas por un abono a capital (AD-2): o se confirma todo junto,
-        # o una excepción antes de este punto revierte la sesión entera sin
-        # dejar ninguna escritura parcial.
+        # canceladas por un abono a capital + estado automático (AD-2): o se
+        # confirma todo junto, o una excepción antes de este punto revierte la
+        # sesión entera sin dejar ninguna escritura parcial.
         self._session.commit()
         for modelo in modelos_pago:
             self._session.refresh(modelo)
 
         return [_pago_a_entidad(modelo) for modelo in modelos_pago]
+
+    def actualizar_estado_automatico(self, credito_id: int, nuevo_estado: str) -> Credito:
+        # Self-heal en lectura (Historia 7, Design Notes) -- escribe solo
+        # `estado`, nunca los campos de auditoría manual (exclusivos de
+        # cambiar_estado_manual). Single-row UPDATE + commit, mismo patrón que
+        # create()/registrar_pago().
+        modelo = self._session.get(CreditoModel, credito_id)
+        if modelo is None:
+            raise CreditoNoEncontradoError()
+        modelo.estado = nuevo_estado
+        self._session.commit()
+        self._session.refresh(modelo)
+        return _a_entidad(modelo)
+
+    def cambiar_estado_manual(self, credito_id: int, nuevo_estado: str, usuario_id: int) -> Credito:
+        # Cambio manual (FR-16): escribe estado + auditoría (FR-23) en una
+        # sola escritura -- CambiarEstadoManual (application/gestion_estados.py)
+        # ya validó que credito_id existe y nuevo_estado es válido antes de
+        # llegar aquí.
+        modelo = self._session.get(CreditoModel, credito_id)
+        if modelo is None:
+            raise CreditoNoEncontradoError()
+        modelo.estado = nuevo_estado
+        modelo.estado_modificado_por_usuario_id = usuario_id
+        modelo.estado_modificado_en = datetime.now(timezone.utc)
+        self._session.commit()
+        self._session.refresh(modelo)
+        return _a_entidad(modelo)

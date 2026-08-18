@@ -4,7 +4,11 @@ from decimal import Decimal
 
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
-from redcredit.domain.exceptions import ClienteNoEncontradoError, ConfiguracionComisionNoEncontradaError
+from redcredit.domain.exceptions import (
+    ClienteNoEncontradoError,
+    ConfiguracionComisionNoEncontradaError,
+    CreditoNoEncontradoError,
+)
 from redcredit.domain.ports.cliente_repository import ClienteRepository
 from redcredit.domain.ports.configuracion_comision_repository import ConfiguracionComisionRepository
 from redcredit.domain.ports.credito_repository import CreditoRepository
@@ -51,9 +55,21 @@ class CrearCredito:
         dias_gracia: int,
         creado_por_usuario_id: int,
         fecha_credito: date | None = None,
+        credito_anterior_id: int | None = None,
     ) -> Credito:
         if self._cliente_repositorio.get_by_id(cliente_id) is None:
             raise ClienteNoEncontradoError()
+
+        # Refinanciación (Historia 7, FR-17): opcional, pero cuando se da debe
+        # referenciar un Credito existente del MISMO cliente -- FR-17 preserva
+        # "la cadena completa de refinanciaciones" de un cliente; enlazar al
+        # Credito de otro cliente rompería esa cadena. Solo enlaza el id,
+        # ningún efecto cascada sobre el Credito anterior (eso es una acción
+        # del operador aparte, ver Boundaries & Constraints).
+        if credito_anterior_id is not None:
+            anterior = self._credito_repositorio.get_by_id(credito_anterior_id)
+            if anterior is None or anterior.cliente_id != cliente_id:
+                raise CreditoNoEncontradoError()
 
         comision_vigente = self._configuracion_comision_repositorio.get_vigente()
         if comision_vigente is None:
@@ -83,7 +99,7 @@ class CrearCredito:
             pct_mora=pct_mora,
             dias_gracia=dias_gracia,
             estado=_ESTADO_INICIAL,
-            credito_anterior_id=None,
+            credito_anterior_id=credito_anterior_id,
             pct_seguro_aplicado=comision_vigente.pct_seguro,
             pct_gestion_cupo_aplicado=comision_vigente.pct_gestion_cupo,
             pct_gestion_admin_aplicado=comision_vigente.pct_gestion_admin,

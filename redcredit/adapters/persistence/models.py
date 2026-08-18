@@ -70,6 +70,13 @@ class CreditoModel(Base):
     creado_por_usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
     # Trazabilidad (SM-2) -- mismo patrón que ConfiguracionComisionModel.vigente_desde.
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # Auditoría del cambio manual a REFINANCIADO/INACTIVO (Historia 7, FR-16/FR-23) --
+    # nullable: None mientras el estado sigue siendo uno de los 3 automáticos, y el
+    # motor automático nunca los escribe (ver domain/entities/credito.py).
+    estado_modificado_por_usuario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=True
+    )
+    estado_modificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CuotaProgramadaModel(Base):

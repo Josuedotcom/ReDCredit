@@ -196,3 +196,31 @@ def test_list_by_cliente_sin_creditos_devuelve_lista_vacia(
     repo: SqlAlchemyCreditoRepository, cliente_id: int
 ):
     assert repo.list_by_cliente(cliente_id) == []
+
+
+# --- Estado automático / manual (Historia 7) ---
+
+
+def test_actualizar_estado_automatico_actualiza_solo_el_estado(
+    repo: SqlAlchemyCreditoRepository, cliente_id: int, usuario_id: int
+):
+    creado = repo.create(_credito(cliente_id, usuario_id), _cuotas(Decimal("3406.35"), 3))
+
+    actualizado = repo.actualizar_estado_automatico(creado.id, "ATRASADO")
+
+    assert actualizado.estado == "ATRASADO"
+    # El motor automático nunca toca los campos de auditoría manual.
+    assert actualizado.estado_modificado_por_usuario_id is None
+    assert actualizado.estado_modificado_en is None
+
+
+def test_cambiar_estado_manual_registra_estado_y_auditoria(
+    repo: SqlAlchemyCreditoRepository, cliente_id: int, usuario_id: int
+):
+    creado = repo.create(_credito(cliente_id, usuario_id), _cuotas(Decimal("3406.35"), 3))
+
+    actualizado = repo.cambiar_estado_manual(creado.id, "REFINANCIADO", usuario_id)
+
+    assert actualizado.estado == "REFINANCIADO"
+    assert actualizado.estado_modificado_por_usuario_id == usuario_id
+    assert actualizado.estado_modificado_en is not None

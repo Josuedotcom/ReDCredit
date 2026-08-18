@@ -223,3 +223,31 @@ def test_registrar_pago_elimina_las_cuotas_canceladas_por_un_abono_a_capital(
 
     fila_eliminada = session.get(CuotaProgramadaModel, cuota_cancelada_id)
     assert fila_eliminada is None
+
+
+# --- Estado automático (Historia 7) ---
+
+
+def test_registrar_pago_actualiza_el_estado_del_credito_cuando_se_pasa_nuevo_estado(
+    repo: SqlAlchemyCreditoRepository, credito_id: int, cuota_ids: list[int], usuario_id: int
+):
+    pago = _pago(credito_id, cuota_ids[0], usuario_id)
+
+    repo.registrar_pago([pago], [], [], nuevo_estado="ATRASADO")
+
+    assert repo.get_by_id(credito_id).estado == "ATRASADO"
+
+
+def test_registrar_pago_sin_nuevo_estado_no_toca_el_estado_del_credito(
+    repo: SqlAlchemyCreditoRepository, credito_id: int, cuota_ids: list[int], usuario_id: int
+):
+    # Estado sembrado en un valor distinto del default ("ACTIVO") antes del
+    # pago -- si nuevo_estado=None se ignorara silenciosamente y el valor
+    # quedara "ACTIVO" de todas formas, este test no lo distinguiría de un
+    # recálculo real que coincidiera con el default por casualidad.
+    repo.actualizar_estado_automatico(credito_id, "ATRASADO")
+    pago = _pago(credito_id, cuota_ids[0], usuario_id)
+
+    repo.registrar_pago([pago], [], [])
+
+    assert repo.get_by_id(credito_id).estado == "ATRASADO"

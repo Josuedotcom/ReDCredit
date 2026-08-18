@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from redcredit.domain.entities.cliente import Cliente
 from redcredit.domain.entities.configuracion_comision import ConfiguracionComision
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
+from redcredit.domain.entities.pago import Pago
 from redcredit.domain.entities.usuario import Usuario
 
 USUARIO = Usuario(id=1, nombre="Ana", login="ana", password_hash="hash-de-correcta")
@@ -80,6 +81,7 @@ class FakeCreditoRepository:
     def __init__(self) -> None:
         self._creditos: dict[int, Credito] = {}
         self._cuotas_por_credito: dict[int, list[CuotaProgramada]] = {}
+        self._pagos_por_credito: dict[int, list[Pago]] = {}
         self._siguiente_id = 1
         self._siguiente_cuota_id = 1
 
@@ -99,10 +101,32 @@ class FakeCreditoRepository:
 
         self._creditos[credito_id] = credito_final
         self._cuotas_por_credito[credito_id] = cuotas_finales
+        self._pagos_por_credito[credito_id] = []
         return credito_final
 
     def list_by_cliente(self, cliente_id: int) -> list[Credito]:
         return [c for c in self._creditos.values() if c.cliente_id == cliente_id]
+
+    def get_cronograma(self, credito_id: int) -> list[CuotaProgramada]:
+        return list(self._cuotas_por_credito.get(credito_id, []))
+
+    def get_pagos(self, credito_id: int) -> list[Pago]:
+        return list(self._pagos_por_credito.get(credito_id, []))
+
+    def actualizar_estado_automatico(self, credito_id: int, nuevo_estado: str) -> Credito:
+        credito_final = replace(self._creditos[credito_id], estado=nuevo_estado)
+        self._creditos[credito_id] = credito_final
+        return credito_final
+
+    def cambiar_estado_manual(self, credito_id: int, nuevo_estado: str, usuario_id: int) -> Credito:
+        credito_final = replace(
+            self._creditos[credito_id],
+            estado=nuevo_estado,
+            estado_modificado_por_usuario_id=usuario_id,
+            estado_modificado_en=datetime.now(timezone.utc),
+        )
+        self._creditos[credito_id] = credito_final
+        return credito_final
 
 
 COMISION_VIGENTE = ConfiguracionComision(
@@ -317,3 +341,124 @@ def test_listar_creditos_de_cliente_sin_token_devuelve_401(client):
     respuesta = client.get(f"/creditos/?cliente_id={CLIENTE.id}")
 
     assert respuesta.status_code == 401
+
+
+# --- Refinanciación: credito_anterior_id (Historia 7, FR-17) ---
+
+
+def test_crear_credito_con_credito_anterior_valido_enlaza_el_id(client, auth_headers):
+    primero = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+
+    payload = {**PAYLOAD_VALIDO, "credito_anterior_id": primero["id"]}
+    respuesta = client.post("/creditos/", json=payload, headers=auth_headers)
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["credito_anterior_id"] == primero["id"]
+
+
+def test_crear_credito_sin_credito_anterior_lo_deja_en_none(client, auth_headers):
+    respuesta = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers)
+
+    assert respuesta.json()["credito_anterior_id"] is None
+
+
+def test_crear_credito_con_credito_anterior_inexistente_devuelve_422(client, auth_headers):
+    payload = {**PAYLOAD_VALIDO, "credito_anterior_id": 9999}
+
+    respuesta = client.post("/creditos/", json=payload, headers=auth_headers)
+
+    assert respuesta.status_code == 422
+    assert respuesta.json() == {
+        "error": {"code": "credito_no_encontrado", "message": "Crédito no encontrado"}
+    }
+
+
+# --- Cambio manual de estado: PATCH /creditos/{id}/estado (Historia 7, FR-16) ---
+
+
+def test_patch_estado_a_refinanciado_devuelve_200_con_estado_y_auditoria(client, auth_headers):
+    creado = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+
+    respuesta = client.patch(
+        f"/creditos/{creado['id']}/estado", json={"nuevo_estado": "REFINANCIADO"}, headers=auth_headers
+    )
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert cuerpo["estado"] == "REFINANCIADO"
+    assert cuerpo["estado_modificado_por_usuario_id"] == USUARIO.id
+    assert cuerpo["estado_modificado_en"] is not None
+
+
+def test_patch_estado_a_inactivo_devuelve_200(client, auth_headers):
+    creado = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+
+    respuesta = client.patch(
+        f"/creditos/{creado['id']}/estado", json={"nuevo_estado": "INACTIVO"}, headers=auth_headers
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "INACTIVO"
+
+
+def test_patch_estado_con_valor_no_permitido_devuelve_422(client, auth_headers):
+    creado = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+
+    respuesta = client.patch(
+        f"/creditos/{creado['id']}/estado", json={"nuevo_estado": "ACTIVO"}, headers=auth_headers
+    )
+
+    assert respuesta.status_code == 422
+    assert respuesta.json() == {
+        "error": {
+            "code": "estado_invalido",
+            "message": "El nuevo estado debe ser REFINANCIADO o INACTIVO",
+        }
+    }
+
+
+def test_patch_estado_de_credito_inexistente_devuelve_422(client, auth_headers):
+    respuesta = client.patch("/creditos/9999/estado", json={"nuevo_estado": "INACTIVO"}, headers=auth_headers)
+
+    assert respuesta.status_code == 422
+    assert respuesta.json() == {
+        "error": {"code": "credito_no_encontrado", "message": "Crédito no encontrado"}
+    }
+
+
+def test_patch_estado_sin_token_devuelve_401(client):
+    respuesta = client.patch("/creditos/1/estado", json={"nuevo_estado": "INACTIVO"})
+
+    assert respuesta.status_code == 401
+    assert respuesta.json() == {"error": {"code": "no_autenticado", "message": "No autenticado"}}
+
+
+# --- Self-heal del estado automático al listar (Historia 7, Design Notes) ---
+
+
+def test_listar_creditos_recalcula_a_atrasado_cuando_hay_una_cuota_vencida_sin_cubrir(
+    client, auth_headers, credito_repo
+):
+    creado = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+    cuotas = credito_repo._cuotas_por_credito[creado["id"]]
+    credito_repo._cuotas_por_credito[creado["id"]] = [replace(cuotas[0], fecha_vencimiento=date(2020, 1, 1))] + cuotas[1:]
+
+    respuesta = client.get(f"/creditos/?cliente_id={CLIENTE.id}", headers=auth_headers)
+
+    assert respuesta.status_code == 200
+    credito_actualizado = next(c for c in respuesta.json() if c["id"] == creado["id"])
+    assert credito_actualizado["estado"] == "ATRASADO"
+    # El self-heal también debe persistir vía actualizar_estado_automatico.
+    assert credito_repo.get_by_id(creado["id"]).estado == "ATRASADO"
+
+
+def test_listar_creditos_no_toca_el_estado_de_un_credito_ya_refinanciado(client, auth_headers, credito_repo):
+    creado = client.post("/creditos/", json=PAYLOAD_VALIDO, headers=auth_headers).json()
+    client.patch(f"/creditos/{creado['id']}/estado", json={"nuevo_estado": "REFINANCIADO"}, headers=auth_headers)
+    cuotas = credito_repo._cuotas_por_credito[creado["id"]]
+    credito_repo._cuotas_por_credito[creado["id"]] = [replace(cuotas[0], fecha_vencimiento=date(2020, 1, 1))] + cuotas[1:]
+
+    respuesta = client.get(f"/creditos/?cliente_id={CLIENTE.id}", headers=auth_headers)
+
+    credito_actualizado = next(c for c in respuesta.json() if c["id"] == creado["id"])
+    assert credito_actualizado["estado"] == "REFINANCIADO"

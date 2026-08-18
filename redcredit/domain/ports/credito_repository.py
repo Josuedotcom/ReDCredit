@@ -42,6 +42,7 @@ class CreditoRepository(Protocol):
         pagos_nuevos: list[Pago],
         comprobantes: list[Comprobante],
         cuotas_a_eliminar: list[int],
+        nuevo_estado: str | None = None,
     ) -> list[Pago]:
         """Inserta todos los Pago nuevos + sus Comprobante y elimina las
         CuotaProgramada canceladas por un abono a capital, todo en una sola
@@ -55,6 +56,25 @@ class CreditoRepository(Protocol):
         pago_id real de ese primer Pago tras el flush, ignorando el
         pago_id=0 placeholder que trae cada Comprobante de entrada.
 
+        `nuevo_estado` (Historia 7): cuando no es None, el estado automático del
+        Credito (derivado por calcular_estado_automatico) se escribe en la MISMA
+        transacción que los Pago/Comprobante/cuotas-eliminadas (AD-2) -- nunca un
+        commit separado. None significa "no tocar el estado" (p.ej. el Credito ya
+        está en REFINANCIADO/INACTIVO, fuera del motor automático).
+
         Devuelve los Pago nuevos con sus ids reales asignados por la DB, en
         el mismo orden que `pagos_nuevos`."""
+        ...
+
+    def actualizar_estado_automatico(self, credito_id: int, nuevo_estado: str) -> Credito:
+        """Self-heal en lectura (Historia 7, Design Notes): escribe únicamente
+        `estado` -- nunca toca estado_modificado_por_usuario_id/estado_modificado_en,
+        esos son exclusivos del cambio manual (nunca los toca el motor automático).
+        Usado por GET /creditos/ para refrescar el estado sin scheduler."""
+        ...
+
+    def cambiar_estado_manual(self, credito_id: int, nuevo_estado: str, usuario_id: int) -> Credito:
+        """Cambio manual a REFINANCIADO/INACTIVO (FR-16) -- exclusivamente
+        operador-driven. Escribe `estado` + `estado_modificado_por_usuario_id` +
+        `estado_modificado_en` (auditoría, FR-23) en una sola escritura."""
         ...

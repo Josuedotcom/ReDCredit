@@ -7,7 +7,9 @@ from redcredit.domain.entities.cuota_programada import CuotaProgramada
 from redcredit.domain.entities.pago import Pago
 from redcredit.domain.exceptions import CreditoYaPagadoError, PagoExcedeSaldoTotalError
 from redcredit.domain.ports.credito_repository import CreditoRepository
+from redcredit.domain.services.estado_credito import ESTADOS_AUTOMATICOS, calcular_estado_automatico
 from redcredit.domain.services.mora import calcular_mora_acumulada
+from redcredit.domain.services.saldos import calcular_saldo_pendiente
 
 _CERO = Decimal("0.00")
 
@@ -45,16 +47,12 @@ class RegistrarPago:
         cronograma = self._credito_repositorio.get_cronograma(credito_id)
         pagos_existentes = self._credito_repositorio.get_pagos(credito_id)
 
-        aplicado_por_cuota: dict[int, Decimal] = {}
-        for pago in pagos_existentes:
-            aplicado_por_cuota[pago.cuota_programada_id] = (
-                aplicado_por_cuota.get(pago.cuota_programada_id, _CERO)
-                + pago.monto_cuota_aplicado
-                + pago.monto_capital_aplicado
-            )
+        # Extraído a domain/services/saldos.py (Historia 7) -- la misma fórmula
+        # la necesita calcular_estado_automatico para no duplicarla.
+        saldos_pendientes = calcular_saldo_pendiente(cronograma, pagos_existentes)
 
         def saldo_pendiente(cuota: CuotaProgramada) -> Decimal:
-            return cuota.monto_esperado - aplicado_por_cuota.get(cuota.id, _CERO)
+            return saldos_pendientes[cuota.id]
 
         cuota_actual = next((c for c in cronograma if saldo_pendiente(c) > 0), None)
         if cuota_actual is None:
@@ -223,4 +221,20 @@ class RegistrarPago:
             for ruta in rutas_comprobante
         ]
 
-        return self._credito_repositorio.registrar_pago(pagos_nuevos, comprobantes, cuotas_a_eliminar)
+        # Estado automático (Historia 7): solo si el Credito sigue "bajo
+        # control" del motor automático -- si ya es REFINANCIADO/INACTIVO se
+        # deja en None (FR-16: el motor automático nunca lo toca). Proyecta el
+        # Cronograma/Pagos post-pago (ya en memoria, sin I/O extra) a través de
+        # calcular_estado_automatico y lo escribe en la MISMA transacción que
+        # el Pago (AD-2) -- nunca un commit separado.
+        nuevo_estado: str | None = None
+        if credito.estado in ESTADOS_AUTOMATICOS:
+            cronograma_posterior = [c for c in cronograma if c.id not in cuotas_a_eliminar]
+            pagos_posteriores = pagos_existentes + pagos_nuevos
+            nuevo_estado = calcular_estado_automatico(
+                cronograma_posterior, pagos_posteriores, credito.dias_gracia, fecha_referencia=fecha_abono
+            )
+
+        return self._credito_repositorio.registrar_pago(
+            pagos_nuevos, comprobantes, cuotas_a_eliminar, nuevo_estado
+        )

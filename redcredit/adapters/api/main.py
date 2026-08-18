@@ -13,7 +13,9 @@ from redcredit.domain.exceptions import (
     ComisionInvalidaError,
     ConfiguracionComisionNoEncontradaError,
     CredencialesInvalidasError,
+    CreditoNoEncontradoError,
     CreditoYaPagadoError,
+    EstadoInvalidoError,
     NoAutenticadoError,
     PagoExcedeSaldoTotalError,
 )
@@ -70,6 +72,16 @@ async def _pago_excede_saldo_total_handler(request: Request, exc: PagoExcedeSald
 @app.exception_handler(CreditoYaPagadoError)
 async def _credito_ya_pagado_handler(request: Request, exc: CreditoYaPagadoError) -> JSONResponse:
     return _envelope(422, "credito_ya_pagado", "El crédito ya está completamente pagado")
+
+
+@app.exception_handler(CreditoNoEncontradoError)
+async def _credito_no_encontrado_handler(request: Request, exc: CreditoNoEncontradoError) -> JSONResponse:
+    return _envelope(422, "credito_no_encontrado", "Crédito no encontrado")
+
+
+@app.exception_handler(EstadoInvalidoError)
+async def _estado_invalido_handler(request: Request, exc: EstadoInvalidoError) -> JSONResponse:
+    return _envelope(422, "estado_invalido", "El nuevo estado debe ser REFINANCIADO o INACTIVO")
 
 
 @app.exception_handler(RequestValidationError)
