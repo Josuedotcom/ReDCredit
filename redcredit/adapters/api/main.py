@@ -1,11 +1,19 @@
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from redcredit.adapters.api.auth import router as auth_router
-from redcredit.domain.exceptions import CredencialesInvalidasError, NoAutenticadoError
+from redcredit.adapters.api.clientes import router as clientes_router
+from redcredit.domain.exceptions import (
+    CedulaDuplicadaError,
+    ClienteNoEncontradoError,
+    CredencialesInvalidasError,
+    NoAutenticadoError,
+)
 
 app = FastAPI(title="ReDCredit")
 app.include_router(auth_router)
+app.include_router(clientes_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
@@ -20,3 +28,27 @@ async def _credenciales_invalidas_handler(request: Request, exc: CredencialesInv
 @app.exception_handler(NoAutenticadoError)
 async def _no_autenticado_handler(request: Request, exc: NoAutenticadoError) -> JSONResponse:
     return _envelope(401, "no_autenticado", "No autenticado")
+
+
+@app.exception_handler(CedulaDuplicadaError)
+async def _cedula_duplicada_handler(request: Request, exc: CedulaDuplicadaError) -> JSONResponse:
+    return _envelope(409, "cedula_duplicada", "Ya existe un cliente con esa cédula")
+
+
+@app.exception_handler(ClienteNoEncontradoError)
+async def _cliente_no_encontrado_handler(request: Request, exc: ClienteNoEncontradoError) -> JSONResponse:
+    return _envelope(404, "cliente_no_encontrado", "Cliente no encontrado")
+
+
+@app.exception_handler(RequestValidationError)
+async def _validacion_invalida_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # Cross-cutting: protege TODAS las rutas (Story 1 y esta historia), no solo /clientes.
+    # Nunca dejamos que el body por defecto de FastAPI (fuera del envelope) llegue al cliente.
+    return _envelope(422, "validacion_invalida", "Datos de entrada inválidos")
+
+
+@app.exception_handler(Exception)
+async def _error_interno_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Red de seguridad final: cualquier excepción no manejada explícitamente
+    # se traduce al envelope sin filtrar el mensaje/stack trace original al cliente.
+    return _envelope(500, "error_interno", "Error interno del servidor")

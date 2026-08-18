@@ -11,3 +11,12 @@ class CredencialesInvalidasError(DominioError):
 
 class NoAutenticadoError(DominioError):
     """Falta el header Authorization, o el token es inválido/expiró."""
+
+
+class CedulaDuplicadaError(DominioError):
+    """Ya existe un Cliente con esa cédula (en create, o en edit hacia una
+    cédula que pertenece a otro Cliente)."""
+
+
+class ClienteNoEncontradoError(DominioError):
+    """No existe ningún Cliente con el id solicitado (edit hacia un id inexistente)."""
