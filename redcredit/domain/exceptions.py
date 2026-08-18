@@ -20,3 +20,11 @@ class CedulaDuplicadaError(DominioError):
 
 class ClienteNoEncontradoError(DominioError):
     """No existe ningún Cliente con el id solicitado (edit hacia un id inexistente)."""
+
+
+class ComisionInvalidaError(DominioError):
+    """Los tres porcentajes de una ConfiguracionComision no suman exactamente 100."""
+
+
+class ConfiguracionComisionNoEncontradaError(DominioError):
+    """No existe ninguna ConfiguracionComision vigente todavía (tabla vacía en GET)."""

@@ -4,9 +4,12 @@ from fastapi.responses import JSONResponse
 
 from redcredit.adapters.api.auth import router as auth_router
 from redcredit.adapters.api.clientes import router as clientes_router
+from redcredit.adapters.api.configuracion_comision import router as configuracion_comision_router
 from redcredit.domain.exceptions import (
     CedulaDuplicadaError,
     ClienteNoEncontradoError,
+    ComisionInvalidaError,
+    ConfiguracionComisionNoEncontradaError,
     CredencialesInvalidasError,
     NoAutenticadoError,
 )
@@ -14,6 +17,7 @@ from redcredit.domain.exceptions import (
 app = FastAPI(title="ReDCredit")
 app.include_router(auth_router)
 app.include_router(clientes_router)
+app.include_router(configuracion_comision_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
@@ -38,6 +42,18 @@ async def _cedula_duplicada_handler(request: Request, exc: CedulaDuplicadaError)
 @app.exception_handler(ClienteNoEncontradoError)
 async def _cliente_no_encontrado_handler(request: Request, exc: ClienteNoEncontradoError) -> JSONResponse:
     return _envelope(404, "cliente_no_encontrado", "Cliente no encontrado")
+
+
+@app.exception_handler(ComisionInvalidaError)
+async def _comision_invalida_handler(request: Request, exc: ComisionInvalidaError) -> JSONResponse:
+    return _envelope(422, "comision_invalida", "Los porcentajes de comisión deben sumar exactamente 100")
+
+
+@app.exception_handler(ConfiguracionComisionNoEncontradaError)
+async def _configuracion_comision_no_encontrada_handler(
+    request: Request, exc: ConfiguracionComisionNoEncontradaError
+) -> JSONResponse:
+    return _envelope(404, "configuracion_no_encontrada", "Todavía no hay una configuración de comisión")
 
 
 @app.exception_handler(RequestValidationError)
