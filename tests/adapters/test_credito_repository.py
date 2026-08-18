@@ -198,6 +198,24 @@ def test_list_by_cliente_sin_creditos_devuelve_lista_vacia(
     assert repo.list_by_cliente(cliente_id) == []
 
 
+# --- list_all (Historia 9) ---
+
+
+def test_list_all_devuelve_todos_los_creditos_sin_filtro_por_cliente(
+    repo: SqlAlchemyCreditoRepository, cliente_id: int, usuario_id: int
+):
+    repo.create(_credito(cliente_id, usuario_id), _cuotas(Decimal("3406.35"), 3))
+    repo.create(_credito(cliente_id, usuario_id), _cuotas(Decimal("3406.35"), 3))
+
+    creditos = repo.list_all()
+
+    assert len(creditos) == 2
+
+
+def test_list_all_sin_creditos_devuelve_lista_vacia(repo: SqlAlchemyCreditoRepository):
+    assert repo.list_all() == []
+
+
 # --- Estado automático / manual (Historia 7) ---
 
 

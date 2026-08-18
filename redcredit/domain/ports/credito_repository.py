@@ -25,6 +25,12 @@ class CreditoRepository(Protocol):
         historia)."""
         ...
 
+    def list_all(self) -> list[Credito]:
+        """Todos los Credito de todos los Cliente, sin scope alguno (Historia 9,
+        primer método de este puerto sin scope por cliente) -- ObtenerTablero
+        necesita el portafolio completo para agregar los 7 KPIs de FR-21."""
+        ...
+
     def get_cronograma(self, credito_id: int) -> list[CuotaProgramada]:
         """Cronograma completo del Credito, ordenado por numero_cuota ascendente
         (Historia 6, Design Notes paso 1) -- RegistrarPago depende de este orden

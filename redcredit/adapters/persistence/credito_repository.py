@@ -122,6 +122,12 @@ class SqlAlchemyCreditoRepository:
         )
         return [_a_entidad(modelo) for modelo in modelos]
 
+    def list_all(self) -> list[Credito]:
+        # Un solo SELECT, sin filtro (Historia 9, Code Map) -- ObtenerTablero
+        # agrega KPIs sobre el portafolio completo, nunca scoped a un cliente.
+        modelos = self._session.scalars(select(CreditoModel).order_by(CreditoModel.id))
+        return [_a_entidad(modelo) for modelo in modelos]
+
     def get_cronograma(self, credito_id: int) -> list[CuotaProgramada]:
         modelos = self._session.scalars(
             select(CuotaProgramadaModel)

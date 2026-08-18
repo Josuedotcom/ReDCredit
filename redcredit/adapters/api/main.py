@@ -8,6 +8,7 @@ from redcredit.adapters.api.configuracion_comision import router as configuracio
 from redcredit.adapters.api.creditos import router as creditos_router
 from redcredit.adapters.api.extractos import router as extractos_router
 from redcredit.adapters.api.pagos import router as pagos_router
+from redcredit.adapters.api.tablero import router as tablero_router
 from redcredit.domain.exceptions import (
     CedulaDuplicadaError,
     ClienteNoEncontradoError,
@@ -29,6 +30,7 @@ app.include_router(configuracion_comision_router)
 app.include_router(creditos_router)
 app.include_router(pagos_router)
 app.include_router(extractos_router)
+app.include_router(tablero_router)
 
 
 def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
