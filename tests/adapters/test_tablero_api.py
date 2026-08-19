@@ -5,9 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from redcredit.adapters.api.auth import get_usuario_repository
+from redcredit.adapters.api.clientes import get_cliente_repository
 from redcredit.adapters.api.main import app
 from redcredit.adapters.api.tablero import get_credito_repository
 from redcredit.adapters.auth.jwt import crear_token
+from redcredit.domain.entities.cliente import Cliente
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
 from redcredit.domain.entities.pago import Pago
@@ -91,6 +93,29 @@ class FakeCreditoRepository:
         return self._pagos.get(credito_id, [])
 
 
+class FakeClienteRepository:
+    """Solo `get_by_id` -- lo único que el join de `cliente_nombre` de
+    `GET /tablero/proximas-cuotas` necesita (Code Map)."""
+
+    def __init__(self, clientes: list[Cliente]) -> None:
+        self._por_id = {c.id: c for c in clientes}
+
+    def get_by_id(self, cliente_id: int) -> Cliente | None:
+        return self._por_id.get(cliente_id)
+
+    def get_by_cedula(self, cedula: str) -> Cliente | None:
+        raise NotImplementedError
+
+    def search(self, query: str) -> list[Cliente]:
+        raise NotImplementedError
+
+    def create(self, nombre_apellidos: str, cedula: str, direccion: str, telefono: str) -> Cliente:
+        raise NotImplementedError
+
+    def update(self, cliente_id: int, nombre_apellidos: str, cedula: str, direccion: str, telefono: str) -> Cliente | None:
+        raise NotImplementedError
+
+
 @pytest.fixture
 def token() -> str:
     return crear_token(USUARIO.id)
@@ -101,9 +126,12 @@ def auth_headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _client(credito_repo: FakeCreditoRepository) -> TestClient:
+def _client(
+    credito_repo: FakeCreditoRepository, cliente_repo: FakeClienteRepository | None = None
+) -> TestClient:
     app.dependency_overrides[get_usuario_repository] = lambda: FakeUsuarioRepository([USUARIO])
     app.dependency_overrides[get_credito_repository] = lambda: credito_repo
+    app.dependency_overrides[get_cliente_repository] = lambda: cliente_repo or FakeClienteRepository([])
     return TestClient(app)
 
 
@@ -245,3 +273,133 @@ def test_obtener_tablero_sin_token_devuelve_401():
 
     assert respuesta.status_code == 401
     assert respuesta.json() == {"error": {"code": "no_autenticado", "message": "No autenticado"}}
+
+
+# --- GET /tablero/proximas-cuotas (Historia 11) ---
+
+
+def _cliente(id: int, nombre: str) -> Cliente:
+    return Cliente(id=id, codigo=f"CLI-{id:05d}", nombre_apellidos=nombre, cedula=str(id), direccion="", telefono="")
+
+
+def test_proximas_cuotas_con_portafolio_vacio_devuelve_200_con_lista_vacia(auth_headers):
+    client = _client(FakeCreditoRepository([]))
+    try:
+        respuesta = client.get("/tablero/proximas-cuotas", headers=auth_headers)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == []
+
+
+def test_proximas_cuotas_sin_token_devuelve_401():
+    client = _client(FakeCreditoRepository([]))
+    try:
+        respuesta = client.get("/tablero/proximas-cuotas")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 401
+
+
+def test_proximas_cuotas_mezcla_atrasada_y_proxima_nunca_se_solapan(auth_headers):
+    atrasado = _credito(1, "ATRASADO", dias_gracia=5, cuotas=1, valor_cuota=Decimal("610000.00"))
+    cuota_atrasada = CuotaProgramada(
+        id=1, credito_id=1, numero_cuota=1, fecha_vencimiento=HOY - timedelta(days=10), monto_esperado=Decimal("610000.00")
+    )
+    proximo = _credito(2, "ACTIVO", cuotas=1, valor_cuota=Decimal("350000.00"))
+    cuota_proxima = CuotaProgramada(
+        id=2, credito_id=2, numero_cuota=1, fecha_vencimiento=HOY + timedelta(days=3), monto_esperado=Decimal("350000.00")
+    )
+    credito_repo = FakeCreditoRepository(
+        [atrasado, proximo], cronogramas={1: [cuota_atrasada], 2: [cuota_proxima]}
+    )
+    cliente_repo = FakeClienteRepository([_cliente(1, "Carlos Ramírez")])
+    client = _client(credito_repo, cliente_repo)
+    try:
+        respuesta = client.get("/tablero/proximas-cuotas", headers=auth_headers)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert len(cuerpo) == 2
+
+    fila_atrasada = next(f for f in cuerpo if f["credito_id"] == 1)
+    assert fila_atrasada["atrasada"] is True
+    assert fila_atrasada["dias"] == 5
+    assert fila_atrasada["cliente_id"] == 1
+    assert fila_atrasada["cliente_nombre"] == "Carlos Ramírez"
+    # Sin `pagos` en FakeCreditoRepository (ninguno registrado para el
+    # crédito 1) -- saldo pendiente == monto_esperado original numéricamente
+    # acá, así que esto NO prueba que monto_esperado sea el saldo (en vez del
+    # valor de cara); ese caso (pago parcial reduciendo lo que se muestra) lo
+    # cubre test_fila_atrasada_usa_saldo_pendiente_no_monto_esperado_original
+    # en tests/domain/test_tablero.py.
+    assert fila_atrasada["monto_esperado"] == "610000.00"
+    assert isinstance(fila_atrasada["monto_esperado"], str)
+
+    fila_proxima = next(f for f in cuerpo if f["credito_id"] == 2)
+    assert fila_proxima["atrasada"] is False
+    assert fila_proxima["dias"] == 3
+    # cliente_id=1 en _credito por defecto -- ningún Cliente registrado con
+    # ese id en este fake repo aparte del de arriba, así que si el crédito
+    # 2 comparte cliente_id=1 (default de _credito), su nombre debe salir
+    # del mismo cache -- pero acá probamos que un cliente_id sin match cae
+    # a "" en vez de reventar (nunca 500).
+
+
+def test_proximas_cuotas_join_cliente_ausente_no_revienta(auth_headers):
+    credito = _credito(1, "ACTIVO", cuotas=1)
+    cuota = CuotaProgramada(
+        id=1, credito_id=1, numero_cuota=1, fecha_vencimiento=HOY + timedelta(days=3), monto_esperado=Decimal("350000.00")
+    )
+    credito_repo = FakeCreditoRepository([credito], cronogramas={1: [cuota]})
+    client = _client(credito_repo, FakeClienteRepository([]))  # ningún Cliente registrado
+    try:
+        respuesta = client.get("/tablero/proximas-cuotas", headers=auth_headers)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert len(cuerpo) == 1
+    assert cuerpo[0]["cliente_nombre"] == ""
+
+
+def test_proximas_cuotas_respeta_el_parametro_dias(auth_headers):
+    credito = _credito(1, "ACTIVO", cuotas=1)
+    cuota = CuotaProgramada(
+        id=1, credito_id=1, numero_cuota=1, fecha_vencimiento=HOY + timedelta(days=15), monto_esperado=Decimal("350000.00")
+    )
+    credito_repo = FakeCreditoRepository([credito], cronogramas={1: [cuota]})
+    client = _client(credito_repo)
+    try:
+        respuesta_default = client.get("/tablero/proximas-cuotas", headers=auth_headers)
+        respuesta_30 = client.get("/tablero/proximas-cuotas?dias=30", headers=auth_headers)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta_default.json() == []
+    assert len(respuesta_30.json()) == 1
+    assert respuesta_30.json()[0]["dias"] == 15
+
+
+def test_proximas_cuotas_cuota_ya_atrasada_nunca_aparece_tambien_como_proxima(auth_headers):
+    # Boundaries & Constraints: la cuota_actual atrasada de un Credito nunca
+    # cuenta también entre las filas próximas, incluso con una ventana grande.
+    credito = _credito(1, "ATRASADO", dias_gracia=5, cuotas=1)
+    cuota = CuotaProgramada(
+        id=1, credito_id=1, numero_cuota=1, fecha_vencimiento=HOY - timedelta(days=10), monto_esperado=Decimal("3500.00")
+    )
+    credito_repo = FakeCreditoRepository([credito], cronogramas={1: [cuota]})
+    client = _client(credito_repo)
+    try:
+        respuesta = client.get("/tablero/proximas-cuotas?dias=30", headers=auth_headers)
+    finally:
+        app.dependency_overrides.clear()
+
+    cuerpo = respuesta.json()
+    assert len(cuerpo) == 1
+    assert cuerpo[0]["atrasada"] is True

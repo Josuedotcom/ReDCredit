@@ -48,5 +48,13 @@ export const queryKeys = {
   },
   tablero: {
     kpis: () => ["tablero", "kpis"] as const,
+    // `dias` omitted (the common case — Home relies on the backend's own
+    // default) never appends an `undefined` segment to the key, keeping it
+    // identical to a plain list key; passed explicitly (a future non-default
+    // window) it's included so that window gets its own cache entry.
+    proximasCuotas: (dias?: number) =>
+      dias === undefined
+        ? (["tablero", "proximas-cuotas"] as const)
+        : (["tablero", "proximas-cuotas", dias] as const),
   },
 } as const;

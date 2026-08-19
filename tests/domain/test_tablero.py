@@ -4,7 +4,7 @@ from decimal import Decimal
 from redcredit.domain.entities.credito import Credito
 from redcredit.domain.entities.cuota_programada import CuotaProgramada
 from redcredit.domain.entities.pago import Pago
-from redcredit.domain.services.tablero import DetalleCredito, calcular_kpis
+from redcredit.domain.services.tablero import DetalleCredito, calcular_filas_proximas_cuotas, calcular_kpis
 
 HOY = date(2026, 8, 18)
 
@@ -372,3 +372,147 @@ def test_dias_promedio_atraso_cuenta_una_vez_por_credito_no_por_cada_cuota_atras
     # (10 de credito_multiple, contado UNA sola vez + 10 de credito_simple) / 2
     # créditos -- nunca (10 + 5 + 10) / 3 cuotas.
     assert kpis.dias_promedio_atraso == Decimal("10.00")
+
+
+# --- Historia 11: calcular_filas_proximas_cuotas ---
+
+
+def test_filas_proximas_cuotas_portafolio_vacio_devuelve_lista_vacia():
+    assert calcular_filas_proximas_cuotas([], HOY) == []
+
+
+def test_fila_atrasada_usa_cuota_actual_y_nunca_aparece_tambien_como_proxima():
+    # Mismo escenario que test_cuota_ya_atrasada_no_cuenta_como_proximo_vencimiento
+    # en calcular_kpis -- acá se verifica sobre las filas reales: debe existir
+    # exactamente una fila, marcada atrasada=True, nunca una segunda fila
+    # próxima para la misma cuota.
+    #
+    # `pagos=[]` acá: monto_esperado == saldo pendiente numéricamente porque
+    # no hay nada abonado, así que esta prueba NO distingue "valor de cara"
+    # de "saldo pendiente" -- ese caso (pago parcial reduciendo lo que se
+    # muestra) lo cubre test_fila_atrasada_usa_saldo_pendiente_no_monto_esperado_original.
+    credito = _credito(1, "ATRASADO", dias_gracia=5, cuotas=1)
+    cuota = _cuota(1, 1, 1, HOY - timedelta(days=10), monto_esperado=Decimal("3500.00"))  # limite_gracia = HOY-5
+
+    filas = calcular_filas_proximas_cuotas([DetalleCredito(credito, [cuota], [])], HOY)
+
+    assert len(filas) == 1
+    fila = filas[0]
+    assert fila.atrasada is True
+    assert fila.credito_id == 1
+    assert fila.cliente_id == 1
+    assert fila.numero_cuota == 1
+    assert fila.cuotas_total == 1
+    assert fila.monto_esperado == Decimal("3500.00")  # == saldo pendiente, pagos vacío
+    assert fila.dias == 5  # (HOY - (HOY-10 + 5)).days
+
+
+def test_fila_atrasada_usa_saldo_pendiente_no_monto_esperado_original():
+    # Regresión: monto_esperado debe reflejar lo que TODAVÍA se debe (saldo
+    # pendiente tras pagos aplicados), nunca el valor de cara original de la
+    # cuota -- mostrar el monto completo de una cuota parcialmente pagada
+    # llevaría a un operador a cobrarle de más a un cliente al día con un
+    # abono parcial (cero errores de cálculo).
+    credito = _credito(1, "ATRASADO", dias_gracia=5, cuotas=1)
+    cuota = _cuota(1, 1, 1, HOY - timedelta(days=10), monto_esperado=Decimal("610000.00"))
+    pago_parcial = _pago(1, 1, 1, Decimal("200000.00"))
+
+    filas = calcular_filas_proximas_cuotas([DetalleCredito(credito, [cuota], [pago_parcial])], HOY)
+
+    assert len(filas) == 1
+    fila = filas[0]
+    assert fila.atrasada is True
+    assert fila.monto_esperado == Decimal("410000.00")  # 610000.00 - 200000.00, nunca 610000.00
+
+
+def test_fila_proxima_reporta_dias_hasta_vencimiento():
+    credito = _credito(1, "ACTIVO", cuotas=5)
+    cuota = _cuota(1, 1, 3, HOY + timedelta(days=3), monto_esperado=Decimal("420000.00"))
+
+    filas = calcular_filas_proximas_cuotas([DetalleCredito(credito, [cuota], [])], HOY)
+
+    assert len(filas) == 1
+    fila = filas[0]
+    assert fila.atrasada is False
+    assert fila.numero_cuota == 3
+    assert fila.cuotas_total == 5
+    assert fila.dias == 3
+
+
+def test_cuota_fuera_de_la_ventana_no_produce_fila():
+    credito = _credito(1, "ACTIVO")
+    cuota = _cuota(1, 1, 1, HOY + timedelta(days=15))
+
+    filas = calcular_filas_proximas_cuotas([DetalleCredito(credito, [cuota], [])], HOY)
+
+    assert filas == []
+
+
+def test_ventana_es_parametrizable_para_cubrir_dias_distintos_de_7():
+    credito = _credito(1, "ACTIVO")
+    cuota = _cuota(1, 1, 1, HOY + timedelta(days=15))
+
+    filas = calcular_filas_proximas_cuotas([DetalleCredito(credito, [cuota], [])], HOY, dias_ventana=30)
+
+    assert len(filas) == 1
+    assert filas[0].dias == 15
+
+
+def test_refinanciado_e_inactivo_nunca_producen_filas():
+    refinanciado = _credito(1, "REFINANCIADO")
+    inactivo = _credito(2, "INACTIVO")
+
+    filas = calcular_filas_proximas_cuotas(
+        [DetalleCredito(refinanciado, [], []), DetalleCredito(inactivo, [], [])], HOY
+    )
+
+    assert filas == []
+
+
+def test_mezcla_de_atrasada_y_proxima_nunca_se_solapan():
+    atrasado = _credito(1, "ATRASADO", dias_gracia=5, cuotas=1)
+    cuota_atrasada = _cuota(1, 1, 1, HOY - timedelta(days=10), monto_esperado=Decimal("610000.00"))
+    proximo = _credito(2, "ACTIVO", cuotas=1)
+    cuota_proxima = _cuota(2, 2, 1, HOY + timedelta(days=3), monto_esperado=Decimal("350000.00"))
+
+    filas = calcular_filas_proximas_cuotas(
+        [DetalleCredito(atrasado, [cuota_atrasada], []), DetalleCredito(proximo, [cuota_proxima], [])], HOY
+    )
+
+    assert len(filas) == 2
+    atrasadas = [f for f in filas if f.atrasada]
+    proximas = [f for f in filas if not f.atrasada]
+    assert len(atrasadas) == 1
+    assert len(proximas) == 1
+    assert atrasadas[0].credito_id == 1
+    assert proximas[0].credito_id == 2
+
+
+def test_filas_se_ordenan_por_urgencia_atrasadas_primero_mas_atrasada_luego_proximas_mas_cercana():
+    # "Lo que necesita atención hoy" (Home, EXPERIENCE.md) -- nunca el orden
+    # incidental de list_all()/cronograma.
+    mas_atrasado = _credito(1, "ATRASADO", dias_gracia=0, cuotas=1)
+    cuota_mas_atrasada = _cuota(1, 1, 1, HOY - timedelta(days=20))  # dias=20
+
+    menos_atrasado = _credito(2, "ATRASADO", dias_gracia=0, cuotas=1)
+    cuota_menos_atrasada = _cuota(2, 2, 1, HOY - timedelta(days=5))  # dias=5
+
+    proxima_lejana = _credito(3, "ACTIVO", cuotas=1)
+    cuota_proxima_lejana = _cuota(3, 3, 1, HOY + timedelta(days=5))  # dias=5
+
+    proxima_cercana = _credito(4, "ACTIVO", cuotas=1)
+    cuota_proxima_cercana = _cuota(4, 4, 1, HOY + timedelta(days=1))  # dias=1
+
+    filas = calcular_filas_proximas_cuotas(
+        [
+            # Orden de entrada deliberadamente distinto al orden esperado de
+            # salida, para probar que el sort no depende del orden de `detalles`.
+            DetalleCredito(proxima_lejana, [cuota_proxima_lejana], []),
+            DetalleCredito(menos_atrasado, [cuota_menos_atrasada], []),
+            DetalleCredito(proxima_cercana, [cuota_proxima_cercana], []),
+            DetalleCredito(mas_atrasado, [cuota_mas_atrasada], []),
+        ],
+        HOY,
+    )
+
+    assert [f.credito_id for f in filas] == [1, 2, 4, 3]

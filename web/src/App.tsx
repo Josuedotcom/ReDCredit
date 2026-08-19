@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 
-import { Login } from "@/features/login/Login";
+import { Login } from "@/login/Login";
 import { useIsAuthenticated } from "@/shared/auth";
 import { queryClient } from "@/shared/queryClient";
 import { Shell } from "@/shared/Shell";

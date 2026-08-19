@@ -1,14 +1,23 @@
-from fastapi import APIRouter, Depends
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from redcredit.adapters.api.auth import get_current_usuario
+from redcredit.adapters.api.clientes import get_cliente_repository
 from redcredit.adapters.api.creditos import get_credito_repository
-from redcredit.application.gestion_tablero import ObtenerTablero
+from redcredit.application.gestion_tablero import ObtenerProximasCuotas, ObtenerTablero
 from redcredit.domain.entities.usuario import Usuario
+from redcredit.domain.ports.cliente_repository import ClienteRepository
 from redcredit.domain.ports.credito_repository import CreditoRepository
-from redcredit.domain.services.tablero import KpisTablero
+from redcredit.domain.services.tablero import _VENTANA_CORTA_DIAS, CuotaProxima, KpisTablero
 
 router = APIRouter(prefix="/tablero", tags=["tablero"])
+
+# Historia 11: tope defensivo para el query param `dias` -- no está atado a
+# ninguna regla de negocio (a diferencia de _VENTANA_CORTA_DIAS, el default),
+# solo evita que un caller pida una ventana sin límite.
+_DIAS_VENTANA_MAXIMO = 90
 
 
 class TableroResponse(BaseModel):
@@ -59,3 +68,63 @@ def obtener_tablero(
     caso_uso = ObtenerTablero(credito_repo)
     kpis = caso_uso.ejecutar()
     return _a_response(kpis)
+
+
+class ProximaCuotaResponse(BaseModel):
+    # monto_esperado serializado como string, nunca number -- AD-5, mismo
+    # motivo que TableroResponse arriba.
+    credito_id: int
+    cliente_id: int
+    cliente_nombre: str
+    numero_cuota: int
+    cuotas_total: int
+    monto_esperado: str
+    fecha_vencimiento: date
+    atrasada: bool
+    dias: int
+
+
+def _fila_a_response(fila: CuotaProxima, cliente_nombre: str) -> ProximaCuotaResponse:
+    return ProximaCuotaResponse(
+        credito_id=fila.credito_id,
+        cliente_id=fila.cliente_id,
+        cliente_nombre=cliente_nombre,
+        numero_cuota=fila.numero_cuota,
+        cuotas_total=fila.cuotas_total,
+        monto_esperado=str(fila.monto_esperado),
+        fecha_vencimiento=fila.fecha_vencimiento,
+        atrasada=fila.atrasada,
+        dias=fila.dias,
+    )
+
+
+@router.get("/proximas-cuotas", response_model=list[ProximaCuotaResponse])
+def obtener_proximas_cuotas(
+    dias: int = Query(default=_VENTANA_CORTA_DIAS, ge=1, le=_DIAS_VENTANA_MAXIMO),
+    credito_repo: CreditoRepository = Depends(get_credito_repository),
+    cliente_repo: ClienteRepository = Depends(get_cliente_repository),
+    usuario: Usuario = Depends(get_current_usuario),
+) -> list[ProximaCuotaResponse]:
+    """Cuotas atrasadas/próximas del portafolio completo, como filas
+    concretas en vez de los conteos de `GET /tablero/` (Historia 11, Home) --
+    reutiliza la misma clasificación atrasada/próxima de Historia 9 (Code Map:
+    no reimplementa una segunda versión, posiblemente divergente). Sin
+    excepciones de dominio nuevas: un portafolio vacío es un 200 con lista
+    vacía, nunca un error.
+    """
+    caso_uso = ObtenerProximasCuotas(credito_repo)
+    filas = caso_uso.ejecutar(dias)
+
+    # Join a Cliente.nombre_apellidos (Code Map: ClienteRepository, no un
+    # nuevo método de CreditoRepository) -- cacheado por cliente_id porque
+    # varias filas pueden compartir el mismo Cliente (varios créditos suyos
+    # próximos a vencer a la vez).
+    nombres_por_cliente: dict[int, str] = {}
+    respuesta: list[ProximaCuotaResponse] = []
+    for fila in filas:
+        if fila.cliente_id not in nombres_por_cliente:
+            cliente = cliente_repo.get_by_id(fila.cliente_id)
+            nombres_por_cliente[fila.cliente_id] = cliente.nombre_apellidos if cliente is not None else ""
+        respuesta.append(_fila_a_response(fila, nombres_por_cliente[fila.cliente_id]))
+
+    return respuesta

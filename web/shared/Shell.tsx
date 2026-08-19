@@ -1,13 +1,16 @@
+import { useState } from "react";
+
+import { Home } from "@/home/Home";
 import { useMe, useLogout } from "@/shared/auth";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 
 /**
- * The 7-tab information architecture (EXPERIENCE.md). Every tab beyond
- * Login is out of scope for this story (Boundaries & Constraints > Never)
- * and renders as a disabled stub — Home/Tablero/etc. ship in stories 11+.
- * When a later story wires up real content, the active-tab selection state
- * belongs here (AD-13: shell owns it, no feature declares its own).
+ * The 7-tab information architecture (EXPERIENCE.md). Home is the first
+ * real (non-stub) tab as of Historia 11 — the other 6 remain disabled
+ * stubs exactly as Historia 10 left them, shipping in later stories.
+ * Active-tab selection state belongs here (AD-13: shell owns it, no
+ * feature declares its own).
  */
 const TABS = [
   { id: "home", label: "Home" },
@@ -19,6 +22,11 @@ const TABS = [
   { id: "configuracion", label: "Configuración" },
 ] as const;
 
+type TabId = (typeof TABS)[number]["id"];
+
+/** Only Home is wired up today (Historia 11) — every other tab stays a disabled stub. */
+const ENABLED_TABS: ReadonlySet<TabId> = new Set(["home"]);
+
 /**
  * The persistent app shell (AD-13): nav rail, global `+` button, and global
  * search live here — `web/shared/` owns this chrome, not any feature.
@@ -28,22 +36,36 @@ const TABS = [
 export function Shell() {
   const me = useMe();
   const logout = useLogout();
+  const [activeTab, setActiveTab] = useState<TabId>("home");
 
   return (
     <div className="flex min-h-screen">
-      <nav aria-label="Navegación principal" className="flex w-48 shrink-0 flex-col gap-1 bg-nav-bg p-3">
+      <nav
+        aria-label="Navegación principal"
+        role="tablist"
+        className="flex w-48 shrink-0 flex-col gap-1 bg-nav-bg p-3"
+      >
         <p className="text-heading px-2 pb-4 text-tab-active-text">ReDCredit</p>
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            disabled
-            title="Disponible en una próxima entrega"
-            className="rounded-sm px-3 py-2 text-left text-label text-tab-active-text opacity-60 disabled:cursor-not-allowed"
-          >
-            {tab.label}
-          </button>
-        ))}
+        {TABS.map((tab) => {
+          const enabled = ENABLED_TABS.has(tab.id);
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              disabled={!enabled}
+              title={enabled ? undefined : "Disponible en una próxima entrega"}
+              onClick={enabled ? () => setActiveTab(tab.id) : undefined}
+              className={`rounded-sm px-3 py-2 text-left text-label text-tab-active-text disabled:cursor-not-allowed disabled:opacity-60 ${
+                isActive ? "bg-tab-active-bg text-tab-active-text" : ""
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </nav>
 
       <div className="flex flex-1 flex-col">
@@ -73,11 +95,7 @@ export function Shell() {
           </div>
         </header>
 
-        <main className="flex-1 p-6">
-          <p className="text-text-secondary">
-            Sesión iniciada. Las pantallas operativas se incorporan en próximas historias.
-          </p>
-        </main>
+        <main className="flex-1 p-6">{activeTab === "home" ? <Home /> : null}</main>
       </div>
     </div>
   );
