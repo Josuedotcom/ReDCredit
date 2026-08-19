@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/*
+ * Visual identity contract (AD-12) — every color/radius/spacing token from
+ * DESIGN.md, ported verbatim into Tailwind v4's CSS-first `@theme`. No
+ * color/radius/spacing value is ever written loose inside a component;
+ * always through one of the utilities this generates (`bg-primary`,
+ * `rounded-md`, `p-card-padding`, ...).
+ */
+@theme {
+  /* Light — "Institucional Redmec" (DESIGN.md > colors) */
+  --color-primary: #322b80;
+  --color-accent: #c12d10;
+  --color-background: #eff2f7;
+  --color-surface: #ffffff;
+  --color-text-primary: #2b2b31;
+  --color-text-secondary: #6b7280;
+  --color-border: #d7dce6;
+  --color-success: #15803d;
+  --color-success-bg: #e3f5ea;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fde7e7;
+  --color-nav-bg: #322b80;
+  --color-tab-active-bg: #c12d10;
+  --color-tab-active-text: #ffffff;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-full: 9999px;
+
+  /* DESIGN.md's 1-6 spacing scale (4/8/12/16/20/24px) already matches
+     Tailwind's built-in default spacing scale 1:1 — p-1..p-6 need no
+     override. Only the two *named* tokens are custom additions. */
+  --spacing-row-y: 8px;
+  --spacing-card-padding: 12px;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+
+  /*
+   * shadcn/ui primitives (AD-12: "se skinean contra el tema de Tailwind,
+   * nunca contra sus estilos por defecto") — every shadcn semantic slot
+   * remapped to a DESIGN.md token above, never shadcn's own default
+   * palette. Note shadcn's "accent" (a subtle hover/highlight surface) is a
+   * different concept from DESIGN.md's "accent" (the rust CTA color/
+   * `--color-accent` above) — kept intentionally distinct here.
+   */
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-text-primary);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-text-primary);
+  --color-foreground: var(--color-text-primary);
+  --color-secondary: transparent;
+  --color-secondary-foreground: var(--color-primary);
+  --color-muted: var(--color-background);
+  --color-muted-foreground: var(--color-text-secondary);
+  --color-destructive: var(--color-danger);
+  --color-destructive-foreground: #ffffff;
+  --color-input: var(--color-border);
+  --color-ring: var(--color-accent);
+  /* DESIGN.md > components.button-primary / quick-action-button: accent
+     fill, white foreground in light mode. Dark mode reuses the
+     tab-active-text pairing (dark text) because accent-dark (#8B85E8, a
+     light lavender) fails contrast with white text. */
+  --color-accent-foreground: var(--color-tab-active-text);
+}
+
+/* Dark — "Redmec Nocturno" (DESIGN.md > colors). Same custom properties,
+   overridden by OS preference — light/dark are one identity, two lightings,
+   so no class-based toggle exists (or is needed) for this story. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-primary: #4c46a0;
+    --color-accent: #8b85e8;
+    --color-background: #15151d;
+    --color-surface: #1e1e2b;
+    --color-text-primary: #ededf2;
+    --color-text-secondary: #9a9ab0;
+    --color-border: #2c2c3b;
+    --color-success: #34c08a;
+    --color-success-bg: rgba(52, 192, 138, 0.16);
+    --color-warning: #e5a93b;
+    --color-danger: #f0564a;
+    --color-danger-bg: rgba(240, 86, 74, 0.16);
+    --color-nav-bg: #1a1a25;
+    --color-tab-active-bg: #8b85e8;
+    --color-tab-active-text: #15151d;
+    --color-destructive-foreground: #15151d;
+  }
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+}
+
+/*
+ * Typography roles (DESIGN.md > typography). `text-money` is the
+ * non-negotiable one (AD-5/DESIGN.md): every money figure renders through
+ * `web/shared/money.ts`'s `formatMoney` *and* this class together —
+ * `font-variant-numeric: tabular-nums` so digits stay aligned in columns.
+ */
+@utility text-heading {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+@utility text-subheading {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+@utility text-label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+@utility text-caption {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+}
+
+@utility text-money {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+}

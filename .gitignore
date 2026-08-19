@@ -10,3 +10,12 @@ __pycache__/
 .venv/
 *.egg-info/
 .env
+
+# Node / web (web/ has its own .gitignore for build-tool specifics; these
+# are the defense-in-depth patterns at repo root)
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env.local
+npm-debug.log*

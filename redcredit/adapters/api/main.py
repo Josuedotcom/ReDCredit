@@ -1,5 +1,8 @@
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from redcredit.adapters.api.auth import router as auth_router
@@ -24,6 +27,29 @@ from redcredit.domain.exceptions import (
 )
 
 app = FastAPI(title="ReDCredit")
+
+# Sin CORS en producción (frontend y backend en el mismo origen de Render);
+# habilitado solo para el(los) origen(es) de desarrollo de Vite (ver
+# ARCHITECTURE-SPINE.md > Consistency Conventions > CORS). Configurable via
+# CORS_ALLOWED_ORIGINS (lista separada por comas) para que un futuro origen
+# de deploy nunca requiera un cambio de código; sin la variable, cae a los
+# dos orígenes de desarrollo de hoy. En producción, mientras el origen real
+# no esté en esta lista, un request cross-origin sigue bloqueado.
+_default_cors_origins = "http://localhost:5173,http://127.0.0.1:5173"
+_cors_allowed_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", _default_cors_origins).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth_router)
 app.include_router(clientes_router)
 app.include_router(configuracion_comision_router)
