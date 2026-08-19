@@ -1,16 +1,17 @@
 import { useState } from "react";
 
 import { Home } from "@/home/Home";
+import { Tablero } from "@/tablero/Tablero";
 import { useMe, useLogout } from "@/shared/auth";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 
 /**
- * The 7-tab information architecture (EXPERIENCE.md). Home is the first
- * real (non-stub) tab as of Historia 11 — the other 6 remain disabled
- * stubs exactly as Historia 10 left them, shipping in later stories.
- * Active-tab selection state belongs here (AD-13: shell owns it, no
- * feature declares its own).
+ * The 7-tab information architecture (EXPERIENCE.md). Home (Historia 11)
+ * and Tablero (Historia 12) are the real (non-stub) tabs so far — the other
+ * 5 remain disabled stubs exactly as Historia 10 left them, shipping in
+ * later stories. Active-tab selection state belongs here (AD-13: shell
+ * owns it, no feature declares its own).
  */
 const TABS = [
   { id: "home", label: "Home" },
@@ -24,8 +25,8 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-/** Only Home is wired up today (Historia 11) — every other tab stays a disabled stub. */
-const ENABLED_TABS: ReadonlySet<TabId> = new Set(["home"]);
+/** Home and Tablero are wired up today (Historias 11, 12) — every other tab stays a disabled stub. */
+const ENABLED_TABS: ReadonlySet<TabId> = new Set(["home", "tablero"]);
 
 /**
  * The persistent app shell (AD-13): nav rail, global `+` button, and global
@@ -95,7 +96,9 @@ export function Shell() {
           </div>
         </header>
 
-        <main className="flex-1 p-6">{activeTab === "home" ? <Home /> : null}</main>
+        <main className="flex-1 p-6">
+          {activeTab === "home" ? <Home /> : activeTab === "tablero" ? <Tablero /> : null}
+        </main>
       </div>
     </div>
   );
